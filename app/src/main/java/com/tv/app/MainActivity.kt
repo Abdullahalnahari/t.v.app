@@ -35,6 +35,7 @@ import androidx.media3.ui.PlayerView
 import java.util.Calendar
 
 data class Channel(val name: String, val url: String)
+data class QualityPreset(val label: String, val width: Int, val height: Int, val maxBitrate: Int)
 
 class MainActivity : AppCompatActivity() {
 
@@ -50,11 +51,19 @@ class MainActivity : AppCompatActivity() {
     )
 
     private val resizeModes = listOf(
-        AspectRatioFrameLayout.RESIZE_MODE_FIT to "المقاس: ملاءمة",
-        AspectRatioFrameLayout.RESIZE_MODE_ZOOM to "المقاس: ملء",
-        AspectRatioFrameLayout.RESIZE_MODE_FILL to "المقاس: تمدد"
+        AspectRatioFrameLayout.RESIZE_MODE_FIT to "ملاءمة",
+        AspectRatioFrameLayout.RESIZE_MODE_ZOOM to "ملء",
+        AspectRatioFrameLayout.RESIZE_MODE_FILL to "تمدد"
     )
     private var resizeIndex = 0
+
+    private val qualityPresets = listOf(
+        QualityPreset("تلقائي", Int.MAX_VALUE, Int.MAX_VALUE, Int.MAX_VALUE),
+        QualityPreset("720p", 1280, 720, 2_000_000),
+        QualityPreset("480p", 854, 480, 1_000_000),
+        QualityPreset("360p", 640, 360, 600_000)
+    )
+    private var qualityIndex = 0
     private var isFullscreen = false
 
     private var player: ExoPlayer? = null
@@ -63,6 +72,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var statusText: TextView
     private lateinit var controlsBar: LinearLayout
     private lateinit var resizeBtn: Button
+    private lateinit var qualityBtn: Button
     private lateinit var fullscreenBtn: Button
     private lateinit var scroll: ScrollView
 
@@ -141,36 +151,50 @@ class MainActivity : AppCompatActivity() {
         controlsBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
-            setPadding(16, 4, 16, 10)
+            setPadding(12, 4, 12, 10)
         }
 
         resizeBtn = Button(this).apply {
-            text = resizeModes[resizeIndex].second
+            text = "المقاس: ${resizeModes[resizeIndex].second}"
             setTextColor(Color.WHITE)
             setBackgroundColor(Color.parseColor("#1E293B"))
-            textSize = 13f
+            textSize = 12f
             layoutParams = LinearLayout.LayoutParams(
                 0,
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 1f
-            ).apply { setMargins(0, 0, 8, 0) }
+            ).apply { setMargins(0, 0, 6, 0) }
             setOnClickListener { cycleResizeMode() }
         }
 
-        fullscreenBtn = Button(this).apply {
-            text = "ملء الشاشة / دوران"
-            setTextColor(Color.BLACK)
-            setBackgroundColor(Color.parseColor("#FBBF24"))
-            textSize = 13f
+        qualityBtn = Button(this).apply {
+            text = "الجودة: ${qualityPresets[qualityIndex].label}"
+            setTextColor(Color.WHITE)
+            setBackgroundColor(Color.parseColor("#0F766E"))
+            textSize = 12f
             layoutParams = LinearLayout.LayoutParams(
                 0,
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 1f
-            ).apply { setMargins(8, 0, 0, 0) }
+            ).apply { setMargins(6, 0, 6, 0) }
+            setOnClickListener { cycleQuality() }
+        }
+
+        fullscreenBtn = Button(this).apply {
+            text = "ملء / دوران"
+            setTextColor(Color.BLACK)
+            setBackgroundColor(Color.parseColor("#FBBF24"))
+            textSize = 12f
+            layoutParams = LinearLayout.LayoutParams(
+                0,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                1f
+            ).apply { setMargins(6, 0, 0, 0) }
             setOnClickListener { toggleFullscreen(!isFullscreen) }
         }
 
         controlsBar.addView(resizeBtn)
+        controlsBar.addView(qualityBtn)
         controlsBar.addView(fullscreenBtn)
         root.addView(controlsBar)
 
@@ -226,6 +250,23 @@ class MainActivity : AppCompatActivity() {
         selectChannel(0)
     }
 
+    private fun cycleQuality() {
+        qualityIndex = (qualityIndex + 1) % qualityPresets.size
+        val preset = qualityPresets[qualityIndex]
+        qualityBtn.text = "الجودة: ${preset.label}"
+        player?.let { exo ->
+            val builder = exo.trackSelectionParameters.buildUpon()
+            if (preset.width == Int.MAX_VALUE) {
+                builder.clearVideoSizeConstraints()
+                builder.setMaxVideoBitrate(Int.MAX_VALUE)
+            } else {
+                builder.setMaxVideoSize(preset.width, preset.height)
+                builder.setMaxVideoBitrate(preset.maxBitrate)
+            }
+            exo.trackSelectionParameters = builder.build()
+        }
+    }
+
     private fun buildGreeting(): String {
         val cal = Calendar.getInstance()
         val hour = cal.get(Calendar.HOUR_OF_DAY)
@@ -272,7 +313,7 @@ class MainActivity : AppCompatActivity() {
     private fun cycleResizeMode() {
         resizeIndex = (resizeIndex + 1) % resizeModes.size
         playerView.resizeMode = resizeModes[resizeIndex].first
-        resizeBtn.text = resizeModes[resizeIndex].second
+        resizeBtn.text = "المقاس: ${resizeModes[resizeIndex].second}"
     }
 
     private fun toggleFullscreen(enable: Boolean) {
@@ -322,7 +363,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun initPlayer() {
         val loadControl = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(15_000, 50_000, 3_000, 5_000)
+            .setBufferDurationsMs(10_000, 30_000, 1_500, 2_000)
+            .setPrioritizeTimeOverSizeThresholds(true)
             .build()
 
         player = ExoPlayer.Builder(this)
