@@ -5,9 +5,13 @@ package com.tv.app
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.graphics.Color
+import android.graphics.Typeface
+import android.icu.util.IslamicCalendar
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -28,6 +32,7 @@ import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
+import java.util.Calendar
 
 data class Channel(val name: String, val url: String)
 
@@ -54,6 +59,7 @@ class MainActivity : AppCompatActivity() {
 
     private var player: ExoPlayer? = null
     private lateinit var playerView: PlayerView
+    private lateinit var tickerText: TextView
     private lateinit var statusText: TextView
     private lateinit var controlsBar: LinearLayout
     private lateinit var resizeBtn: Button
@@ -64,6 +70,12 @@ class MainActivity : AppCompatActivity() {
     private var currentUrl: String = channels[0].url
     private val retryHandler = Handler(Looper.getMainLooper())
     private val retryRunnable = Runnable { startStream(currentUrl) }
+    private val tickerRunnable = object : Runnable {
+        override fun run() {
+            updateTickerMessage()
+            retryHandler.postDelayed(this, 60_000)
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -87,6 +99,35 @@ class MainActivity : AppCompatActivity() {
             }
         }
         root.addView(playerView)
+
+        val tickerDivider = View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                3
+            )
+            setBackgroundColor(Color.parseColor("#FBBF24"))
+        }
+        root.addView(tickerDivider)
+
+        tickerText = TextView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+            setBackgroundColor(Color.parseColor("#0F172A"))
+            setTextColor(Color.parseColor("#FDE68A"))
+            textSize = 14f
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(12, 8, 12, 8)
+            isSingleLine = true
+            ellipsize = TextUtils.TruncateAt.MARQUEE
+            marqueeRepeatLimit = -1
+            isFocusable = true
+            isFocusableInTouchMode = true
+            isSelected = true
+        }
+        root.addView(tickerText)
 
         statusText = TextView(this).apply {
             text = "جاري التحضير..."
@@ -178,8 +219,54 @@ class MainActivity : AppCompatActivity() {
             }
         })
 
+        updateTickerMessage()
+        retryHandler.postDelayed(tickerRunnable, 60_000)
+
         initPlayer()
         selectChannel(0)
+    }
+
+    private fun buildGreeting(): String {
+        val cal = Calendar.getInstance()
+        val hour = cal.get(Calendar.HOUR_OF_DAY)
+        val dayOfWeek = cal.get(Calendar.DAY_OF_WEEK)
+
+        val timeGreeting = when (hour) {
+            in 5..11 -> "صباح الخير"
+            in 12..16 -> "طابت أوقاتكم بكل خير"
+            in 17..20 -> "مساء الخير"
+            else -> "مساء الخير وسهرة ممتعة"
+        }
+
+        val occasion = getOccasionGreeting(dayOfWeek)
+        return if (occasion != null) "$occasion  •  $timeGreeting" else timeGreeting
+    }
+
+    private fun getOccasionGreeting(dayOfWeek: Int): String? {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            try {
+                val hijri = IslamicCalendar()
+                val month = hijri.get(IslamicCalendar.MONTH)
+                val day = hijri.get(IslamicCalendar.DAY_OF_MONTH)
+                when {
+                    month == 8 -> return "رمضان كريم وكل عام وأنتم بخير"
+                    month == 9 && day in 1..3 -> return "عيد فطر مبارك وعساكم من عواده"
+                    month == 11 && day in 9..13 -> return "عيد أضحى مبارك وكل عام وأنتم بخير"
+                }
+            } catch (_: Exception) {
+            }
+        }
+        return if (dayOfWeek == Calendar.FRIDAY) "جمعة مباركة وطيبة" else null
+    }
+
+    private fun updateTickerMessage() {
+        val greeting = buildGreeting()
+        val segment = "$greeting  •  شبكة جلاكسي نت ترحب بكم ومشاهدة ممتعة - ٧٨٣٣٠٣٤٨٩"
+        val fullText = "$segment      ★      $segment      ★      "
+        if (tickerText.text.toString() != fullText) {
+            tickerText.text = fullText
+        }
+        tickerText.isSelected = true
     }
 
     private fun cycleResizeMode() {
@@ -207,6 +294,7 @@ class MainActivity : AppCompatActivity() {
             controlsBar.visibility = View.VISIBLE
             scroll.visibility = View.VISIBLE
         }
+        tickerText.isSelected = true
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
@@ -228,6 +316,7 @@ class MainActivity : AppCompatActivity() {
                 controlsBar.visibility = View.VISIBLE
                 scroll.visibility = View.VISIBLE
             }
+            tickerText.isSelected = true
         }
     }
 
@@ -267,6 +356,7 @@ class MainActivity : AppCompatActivity() {
             )
         }
         currentUrl = channels[index].url
+        updateTickerMessage()
         startStream(currentUrl)
     }
 
@@ -282,12 +372,14 @@ class MainActivity : AppCompatActivity() {
     override fun onStop() {
         super.onStop()
         retryHandler.removeCallbacks(retryRunnable)
+        retryHandler.removeCallbacks(tickerRunnable)
         player?.pause()
     }
 
     override fun onDestroy() {
         super.onDestroy()
         retryHandler.removeCallbacks(retryRunnable)
+        retryHandler.removeCallbacks(tickerRunnable)
         player?.release()
         player = null
     }
